@@ -52,6 +52,7 @@
     <symbol id="i-block" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m6 6 12 12" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15Z M10 20.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v5.5M12 7.6v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5M4 12h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>
@@ -128,6 +129,7 @@
         <span class="me-t"><b id="meName"></b><small id="netState" class="net">جارٍ الاتصال…</small></span>
       </button>
       <div class="hacts">
+        <button class="ib" id="scanBtn" type="button" aria-label="مسح رمز QR" title="مسح رمز QR"><svg><use href="#i-scan"/></svg></button>
         <button class="ib" id="addBtn" type="button" aria-label="محادثة جديدة" title="محادثة جديدة"><svg><use href="#i-plus"/></svg></button>
         <button class="ib" id="setBtn" type="button" aria-label="الإعدادات" title="الإعدادات"><svg><use href="#i-gear"/></svg></button>
       </div>
@@ -215,6 +217,18 @@
     <button class="cbtn" id="cFlip" type="button" aria-label="تبديل الكاميرا"><svg><use href="#i-flip"/></svg></button>
     <button class="cbtn red" id="cEnd" type="button" aria-label="إنهاء المكالمة"><svg><use href="#i-end"/></svg></button>
   </div>
+</div>
+
+<!-- QR scanner -->
+<div class="scan" id="scan" hidden role="dialog" aria-label="مسح رمز الدعوة">
+  <video id="scanV" class="scan-v" autoplay playsinline muted></video>
+  <div class="scan-frame" aria-hidden="true"><i></i></div>
+  <header class="scan-top">
+    <button class="cbtn sm" id="scanX" type="button" aria-label="إغلاق الماسح"><svg><use href="#i-x"/></svg></button>
+    <b>مسح رمز الدعوة</b>
+    <span class="scan-gap"></span>
+  </header>
+  <p class="scan-hint" id="scanHint">وجّه الكاميرا نحو رمز QR في جوال صديقك</p>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>

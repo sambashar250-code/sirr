@@ -3,10 +3,10 @@
    لنشر تحديث: غيّر رقم VERSION فيحمّل المتصفح النسخة الجديدة مرة واحدة.
    لا يخزّن أي رسائل؛ الرسائل محفوظة مشفّرة في IndexedDB فقط. */
 'use strict';
-const VERSION = 'sirr-v1.0.1';
+const VERSION = 'sirr-v1.1.0';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './config.js',
-  './vendor/peerjs.min.js', './vendor/qrcode.js', './manifest.webmanifest',
+  './vendor/peerjs.min.js', './vendor/qrcode.js', './vendor/jsQR.js', './manifest.webmanifest',
   './fonts/plex-ar-400.woff2', './fonts/plex-ar-500.woff2', './fonts/plex-ar-700.woff2',
   './fonts/plex-la-400.woff2', './fonts/plex-la-500.woff2', './fonts/plex-la-700.woff2',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-180.png', './icons/favicon-64.png'

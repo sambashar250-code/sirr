@@ -669,7 +669,9 @@
   function sheetAdd() {
     const link = inviteLink();
     openSheet('محادثة جديدة', `
-      <div class="sec big-id"><img class="qr" src="${qrImg(link)}" alt="رمز QR لرابط دعوتك"><span class="note">امسح الرمز بكاميرا جوال صديقك، أو أرسل له الرابط.</span></div>
+      <button class="btn btn-primary btn-lg" type="button" data-act="scan"><svg><use href="#i-scan"/></svg><span>امسح رمز صديقك</span></button>
+      <div class="hr"></div>
+      <div class="sec big-id"><h3>أو دع صديقك يمسح رمزك</h3><img class="qr" src="${qrImg(link)}" alt="رمز QR لرابط دعوتك"><span class="note">امسح الرمز بكاميرا جوال صديقك، أو أرسل له الرابط.</span></div>
       <div class="sec"><h3>رابط دعوتك</h3><div class="idbox"><code>${esc(link)}</code></div>
         <div class="row"><button class="btn btn-primary" type="button" data-act="share"><svg><use href="#i-share"/></svg><span>مشاركة الرابط</span></button><button class="btn btn-ghost" type="button" data-act="copy-link"><svg><use href="#i-copy"/></svg><span>نسخ</span></button></div></div>
       <div class="hr"></div>
@@ -751,6 +753,7 @@
     const c = S.contacts.get(S.active);
     switch (act) {
       case 'close': closeSheet(); break;
+      case 'scan': openScanner(); break;
       case 'copy-link': copy(inviteLink(), 'نُسخ رابط الدعوة'); break;
       case 'copy-peer': if (c) copy(c.id, 'نُسخ المعرّف'); break;
       case 'share':
@@ -791,6 +794,75 @@
     }
   }
 
+  /* ---------- in-app QR scanner ----------
+     Uses the native BarcodeDetector where available (Android Chrome), otherwise loads
+     the bundled jsQR decoder on demand. Frames never leave the device. */
+  const Scan = { stream: null, timer: 0, det: null, busy: false, cv: null, cx: null };
+  const loadScript = (src) => new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = rej; document.head.appendChild(el); });
+  function parseInvite(text) {
+    const id = parseId(text); if (!id) return null;
+    let name = ''; const m = /[#&?]n=([^&#\s]+)/.exec(String(text));
+    if (m) { try { name = clamp(decodeURIComponent(m[1]), 40); } catch {} }
+    return { id, name };
+  }
+  async function openScanner() {
+    closeSheet();
+    if (!navigator.mediaDevices?.getUserMedia) { toast('الكاميرا غير متاحة في هذا المتصفح'); return; }
+    if (S.call || Scan.stream) return;
+    const ov = $('#scan'); ov.hidden = false; ov.classList.remove('hit');
+    $('#scanHint').textContent = 'وجّه الكاميرا نحو رمز QR في جوال صديقك';
+    try { Scan.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); }
+    catch { closeScanner(); toast('لم يُسمح باستخدام الكاميرا. فعّلها من إعدادات المتصفح.'); return; }
+    if ($('#scan').hidden) { closeScanner(); return; }
+    const v = $('#scanV'); v.srcObject = Scan.stream; v.play().catch(() => {});
+    if (!Scan.det && 'BarcodeDetector' in window) {
+      try { const f = await window.BarcodeDetector.getSupportedFormats(); if (f.includes('qr_code')) Scan.det = new window.BarcodeDetector({ formats: ['qr_code'] }); } catch {}
+    }
+    if (!Scan.det && !window.jsQR) { try { await loadScript('vendor/jsQR.js'); } catch {} }
+    if (!Scan.det && !window.jsQR) { closeScanner(); toast('تعذّر تشغيل الماسح'); return; }
+    scanTick();
+  }
+  async function scanTick() {
+    if (!Scan.stream) return;
+    const v = $('#scanV');
+    if (v.readyState >= 2 && v.videoWidth && !Scan.busy) {
+      Scan.busy = true;
+      try {
+        let text = null;
+        if (Scan.det) { const r = await Scan.det.detect(v); if (r && r[0]) text = r[0].rawValue; }
+        else {
+          if (!Scan.cv) { Scan.cv = document.createElement('canvas'); Scan.cx = Scan.cv.getContext('2d', { willReadFrequently: true }); }
+          const k = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight));
+          const w = Scan.cv.width = Math.round(v.videoWidth * k), h = Scan.cv.height = Math.round(v.videoHeight * k);
+          Scan.cx.drawImage(v, 0, 0, w, h);
+          const r = window.jsQR(Scan.cx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'attemptBoth' });
+          if (r) text = r.data;
+        }
+        if (text) {
+          const inv = parseInvite(text);
+          if (inv) { await onScanned(inv); return; }
+          $('#scanHint').textContent = 'هذا الرمز ليس رابط دعوة من سِرّ';
+        }
+      } catch {}
+      Scan.busy = false;
+    }
+    Scan.timer = setTimeout(scanTick, 160);
+  }
+  async function onScanned(inv) {
+    $('#scan').classList.add('hit'); if (navigator.vibrate) navigator.vibrate(60);
+    await sleep(250); closeScanner();
+    if (inv.id === S.me.id) { toast('هذا رمزك أنت'); return; }
+    const isNew = !S.contacts.has(inv.id);
+    await addContact(inv.id, inv.name);
+    openChat(inv.id);
+    toast(isNew ? 'أُضيف ' + (inv.name || 'صديقك') + ' — جارٍ إنشاء قناة مشفّرة' : 'هذه الجهة موجودة لديك');
+  }
+  function closeScanner() {
+    clearTimeout(Scan.timer); Scan.busy = false;
+    if (Scan.stream) { Scan.stream.getTracks().forEach((t) => t.stop()); Scan.stream = null; }
+    $('#scanV').srcObject = null; $('#scan').hidden = true;
+  }
+
   /* ---------- toast ---------- */
   let toastT = 0;
   function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2800); }
@@ -817,6 +889,8 @@
     $('#chats').addEventListener('click', (e) => { const b = e.target.closest('.ci'); if (b) openChat(b.dataset.id); });
     $('#q').addEventListener('input', renderList);
     $('#addBtn').addEventListener('click', sheetAdd);
+    $('#scanBtn').addEventListener('click', openScanner);
+    $('#scanX').addEventListener('click', closeScanner);
     $('#inviteBtn').addEventListener('click', sheetAdd);
     $('#setBtn').addEventListener('click', sheetSettings);
     $('#meBtn').addEventListener('click', sheetSettings);
@@ -840,7 +914,7 @@
     $('#msgs').addEventListener('click', (e) => { const img = e.target.closest('img.img'); if (img) openSheet('صورة', `<img class="lightbox" src="${esc(img.dataset.full)}" alt="">`); });
     $('#sheetX').addEventListener('click', closeSheet);
     $('#sheet').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeSheet(); const b = e.target.closest('[data-act],[data-ttl]'); if (b) sheetAction(b.dataset.act, b); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+    document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (!$('#scan').hidden) closeScanner(); else if (!$('#sheet').hidden) closeSheet(); });
     $('#inYes').addEventListener('click', acceptCall);
     $('#inNo').addEventListener('click', () => declineCall());
     $('#cEnd').addEventListener('click', () => endCall('local'));
@@ -849,7 +923,7 @@
     $('#cFlip').addEventListener('click', flipCam);
     dragPip();
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) return;
+      if (document.hidden) { if (Scan.stream) closeScanner(); return; }
       if (S.active) markRead(S.active);
       if (S.peer && S.peer.disconnected && !S.peer.destroyed) { try { S.peer.reconnect(); } catch {} }
       connectAll();
@@ -886,7 +960,15 @@
     S.me = await DB.get('kv', 'me');
     for (const c of await DB.all('contacts')) S.contacts.set(c.id, c);
     await loadPreviews();
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+    if ('serviceWorker' in navigator) {
+      const hadController = !!navigator.serviceWorker.controller; let reloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || reloading) return;
+        const apply = () => { if (S.call || S.incoming || Scan.stream) return setTimeout(apply, 5000); reloading = true; location.reload(); };
+        apply();
+      });
+      navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
+    }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     $('#boot').hidden = true;
     if (S.me) return enterApp(invite);
