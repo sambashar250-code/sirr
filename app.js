@@ -98,7 +98,8 @@
     me: null, lk: null, peer: null, net: 'connecting',
     contacts: new Map(), previews: new Map(), sessions: new Map(),
     active: null, view: [], urls: [], typingTimer: 0, lastTyping: 0,
-    call: null, incoming: null, facing: 'user', settings: { notify: false, preview: false }
+    call: null, incoming: null, facing: 'user', settings: { notify: false, preview: false },
+    ice: [], turn: false, reason: new Map()
   };
 
   /* ---------- local at-rest encryption ---------- */
@@ -206,7 +207,17 @@
     });
     conn.on('close', () => kill(s));
     conn.on('error', () => kill(s));
-    setTimeout(() => { if (!s.ready && !s.dead) kill(s); }, 20000);
+    let tries = 0;
+    const watch = () => {
+      const pc = conn.peerConnection;
+      if (!pc) { if (++tries < 20 && !s.dead) setTimeout(watch, 250); return; }
+      pc.addEventListener('iceconnectionstatechange', () => {
+        if (pc.iceConnectionState === 'failed' && !s.ready) { S.reason.set(id, 'ice'); kill(s); }
+      });
+    };
+    watch();
+    setTimeout(() => { if (!s.ready && !s.dead) { if (!S.reason.has(id)) S.reason.set(id, 'ice'); kill(s); } }, 20000);
+    if (S.active === id) renderHeader();
   }
   function kill(s) {
     if (s.dead && S.sessions.get(s.peer) !== s) return;
@@ -236,6 +247,7 @@
   const online = (id) => { const s = S.sessions.get(id); return !!(s && s.ready && !s.dead); };
 
   async function onSessionReady(s) {
+    S.reason.delete(s.peer);
     let c = S.contacts.get(s.peer);
     if (!c) {
       c = { id: s.peer, name: s.peerName, pub: s.peerPub, verified: false, request: true, blocked: false, ttl: 0, ts: Date.now(), unread: 0 };
@@ -398,6 +410,7 @@
   function setNet(st) {
     S.net = st; const el = $('#netState');
     el.className = 'net' + (st === 'online' ? ' ok' : st === 'connecting' ? '' : ' bad');
+    if (S.active) setTimeout(renderHeader);
     el.textContent = st === 'online' ? 'متصل · مشفّر' : st === 'connecting' ? 'جارٍ الاتصال…' : st === 'dup' ? 'مفتوح في نافذة أخرى' : 'غير متصل بالشبكة';
   }
 
@@ -455,7 +468,12 @@
     $('#pName').textContent = c.name;
     const st = $('#pState');
     st.className = online(c.id) ? 'on' : '';
-    st.textContent = c.blocked ? 'محظور' : online(c.id) ? 'متصل الآن · مشفّر' : 'غير متصل · تُرسل الرسائل عند اتصاله';
+    const pend = S.sessions.get(c.id); const why = S.reason.get(c.id);
+    st.textContent = c.blocked ? 'محظور' : online(c.id) ? 'متصل الآن · مشفّر'
+      : pend && !pend.dead ? 'جارٍ إنشاء قناة مشفّرة…'
+      : S.net !== 'online' ? 'أنت غير متصل بالشبكة'
+      : why === 'ice' ? (S.turn ? 'تعذّر الاتصال · سنعيد المحاولة' : 'تعذّر الاتصال المباشر · يلزم خادم ترحيل')
+      : 'غير متصل الآن · تُرسل الرسائل عند اتصاله';
     const sh = $('#shieldIco'); sh.classList.toggle('ok', !!c.verified); sh.firstElementChild.setAttribute('href', c.verified ? '#i-shield-ok' : '#i-shield');
     $('#reqBar').hidden = !c.request || c.blocked;
     $('#composer').hidden = !!c.blocked;
@@ -725,6 +743,9 @@
       <div class="sec"><h3>الإشعارات</h3>
         <label class="sw"><span><b>إشعارات الرسائل والمكالمات</b><small>عندما يكون التطبيق في الخلفية</small></span><input type="checkbox" id="stNotify" ${S.settings.notify ? 'checked' : ''}></label>
         <label class="sw"><span><b>إظهار نص الرسالة في الإشعار</b><small>مُطفأ افتراضياً حفاظاً على الخصوصية</small></span><input type="checkbox" id="stPrev" ${S.settings.preview ? 'checked' : ''}></label></div>
+      <div class="sec"><h3>الشبكة</h3><ul class="facts">
+        <li><b>خادم الإشارة:</b> ${S.net === 'online' ? 'متصل' : 'غير متصل'} (${esc(CFG.signaling.host)})</li>
+        <li><b>خادم الترحيل TURN:</b> ${S.turn ? 'مفعّل — الاتصال يعبر أي شبكة' : 'غير مفعّل — قد يفشل الاتصال بين بعض الشبكات'}</li></ul></div>
       <div class="sec"><h3>كيف نحميك</h3><ul class="facts">
         <li><b>تشفير طرفي:</b> ECDH P-256 مع مفاتيح جديدة لكل جلسة، ثم AES-256-GCM لكل رسالة.</li>
         <li><b>هوية لا تُنتحل:</b> معرّفك بصمة SHA-256 لمفتاحك العام، وكل جلسة موقّعة بمفتاحك الخاص.</li>
@@ -868,16 +889,32 @@
   function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2800); }
 
   /* ---------- networking ---------- */
+  // Fetch short-lived TURN credentials (if configured); cache them for offline start-up.
+  async function loadIce() {
+    S.ice = CFG.iceServers.slice(); S.turn = CFG.iceServers.some((x) => [].concat(x.urls).some((u) => /^turns?:/.test(String(u))));
+    const url = CFG.turn && CFG.turn.credentialsUrl; if (!url) return;
+    let list = null;
+    try {
+      const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 5000);
+      const r = await fetch(url, { signal: ac.signal, cache: 'no-store', referrerPolicy: 'no-referrer' }); clearTimeout(t);
+      const j = await r.json(); if (Array.isArray(j) && j.length) { list = j; DB.put('kv', { ts: Date.now(), list }, 'ice'); }
+    } catch {}
+    if (!list) { const c = await DB.get('kv', 'ice').catch(() => null); if (c && Date.now() - c.ts < 864e5) list = c.list; }
+    if (list) {
+      const ok = list.filter((x) => x && x.urls && [].concat(x.urls).every((u) => /^(stun|turns?):/.test(String(u))));
+      S.ice = S.ice.concat(ok); S.turn = S.turn || ok.some((x) => [].concat(x.urls).some((u) => /^turns?:/.test(String(u))));
+    }
+  }
   function initPeer() {
     const sg = CFG.signaling;
-    const p = new PeerCtor(S.me.id, { host: sg.host, port: sg.port, path: sg.path, secure: sg.secure, key: sg.key, debug: 0, config: { iceServers: CFG.iceServers, sdpSemantics: 'unified-plan' } });
+    const p = new PeerCtor(S.me.id, { host: sg.host, port: sg.port, path: sg.path, secure: sg.secure, key: sg.key, debug: 0, config: { iceServers: S.ice, sdpSemantics: 'unified-plan' } });
     S.peer = p; setNet('connecting');
     p.on('open', () => { setNet('online'); connectAll(); });
     p.on('connection', (conn) => attach(conn, false));
     p.on('call', onIncomingCall);
     p.on('disconnected', () => { setNet('offline'); setTimeout(() => { if (!p.destroyed && p.disconnected) { try { p.reconnect(); } catch {} } }, 3000); });
     p.on('error', (e) => {
-      if (e.type === 'peer-unavailable') { const m = /s[a-z2-7]{20}/.exec(String(e.message)); if (m) { const s = S.sessions.get(m[0]); if (s && !s.ready) kill(s); } }
+      if (e.type === 'peer-unavailable') { const m = /s[a-z2-7]{20}/.exec(String(e.message)); if (m) { S.reason.set(m[0], 'away'); const s = S.sessions.get(m[0]); if (s && !s.ready) kill(s); } }
       else if (e.type === 'unavailable-id') { setNet('dup'); p.destroy(); setTimeout(initPeer, 8000); }
       else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) { setNet('offline'); if (p.destroyed) setTimeout(initPeer, 5000); }
     });
@@ -942,7 +979,7 @@
 
   async function enterApp(invite) {
     $('#onboard').hidden = true; $('#app').hidden = false;
-    renderMe(); renderList(); wire(); initPeer();
+    renderMe(); renderList(); wire(); await loadIce(); initPeer();
     setInterval(() => { if (S.net === 'online') connectAll(); else if (S.peer && S.peer.disconnected && !S.peer.destroyed) { try { S.peer.reconnect(); } catch {} } }, 40000);
     setInterval(purge, 15000); purge();
     const useInvite = async (inv) => { if (inv && inv.id !== S.me.id) { await addContact(inv.id, inv.name); openChat(inv.id); toast('أُضيف ' + (inv.name || 'صديقك') + ' — جارٍ إنشاء قناة مشفّرة'); } };

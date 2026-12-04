@@ -24,6 +24,12 @@ window.SIRR_CONFIG = Object.freeze({
     { urls: 'stun:stun.cloudflare.com:3478' }
     // { urls: 'turn:turn.example.com:3478', username: 'user', credential: 'pass' }
   ],
+  // TURN relay (needed when the two networks block direct connections — very common on
+  // mobile carriers and home routers). Paste the credentials URL from a free Metered /
+  // Open Relay account here, e.g. 'https://YOURAPP.metered.live/api/v1/turn/credentials?apiKey=KEY'
+  turn: {
+    credentialsUrl: ''
+  },
   limits: {
     textChars: 4000,
     fileBytes: 5 * 1024 * 1024,
