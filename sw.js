@@ -3,7 +3,7 @@
    لنشر تحديث: غيّر رقم VERSION فيحمّل المتصفح النسخة الجديدة مرة واحدة.
    لا يخزّن أي رسائل؛ الرسائل محفوظة مشفّرة في IndexedDB فقط. */
 'use strict';
-const VERSION = 'sirr-v1.2.0';
+const VERSION = 'sirr-v1.3.0';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './config.js',
   './vendor/peerjs.min.js', './vendor/qrcode.js', './vendor/jsQR.js', './manifest.webmanifest',

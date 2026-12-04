@@ -21,8 +21,28 @@ window.SIRR_CONFIG = Object.freeze({
   },
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun.cloudflare.com:3478' }
-    // { urls: 'turn:turn.example.com:3478', username: 'user', credential: 'pass' }
+    { urls: 'stun:stun.relay.metered.ca:80' },
+    // TURN relay (Metered / Open Relay). Used only when a direct connection fails.
+    // Everything relayed stays end-to-end encrypted: the relay cannot read messages or calls.
+    {
+      urls: [
+        'turn:global.relay.metered.ca:80',
+        'turn:global.relay.metered.ca:80?transport=tcp',
+        'turn:global.relay.metered.ca:443',
+        'turns:global.relay.metered.ca:443?transport=tcp'
+      ],
+      username: '26deffcfc9aa743314d0af80',
+      credential: '02EERo53TBMD3AJY'
+    },
+    {
+      urls: [
+        'turn:standard.relay.metered.ca:80',
+        'turn:standard.relay.metered.ca:443',
+        'turns:standard.relay.metered.ca:443?transport=tcp'
+      ],
+      username: '26deffcfc9aa743314d0af80',
+      credential: '02EERo53TBMD3AJY'
+    }
   ],
   // TURN relay (needed when the two networks block direct connections — very common on
   // mobile carriers and home routers). Paste the credentials URL from a free Metered /
